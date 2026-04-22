@@ -306,9 +306,6 @@ export default function NewRFP() {
     return (
         <div className="max-w-2xl mx-auto space-y-8 pt-10">
             <div className="text-center space-y-4">
-                <div className="w-16 h-16 bg-indigo-100 rounded-2xl flex items-center justify-center mx-auto mb-6">
-                    <Bot className="w-8 h-8 text-indigo-600" />
-                </div>
                 <h1 className="text-4xl font-bold text-slate-900 tracking-tight">
                     What do you need to buy?
                 </h1>
