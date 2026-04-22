@@ -45,19 +45,19 @@ export default function NewRFP() {
         }
     }, [error, validationError, clearError]);
 
-    const validateInput = (text: string) => {
-        if (text.length < 10) return "Please provide more details about your requirements.";
-        const gibberishPattern = /(.)\1{4,}/; // Simple check for repeated characters
-        if (gibberishPattern.test(text)) return "Please provide valid requirements in plain English.";
-        return null;
-    };
+    // const validateInput = (text: string) => {
+    //     if (text.length < 10) return "Please provide more details about your requirements.";
+    //     const gibberishPattern = /(.)\1{4,}/; // Simple check for repeated characters
+    //     if (gibberishPattern.test(text)) return "Please provide valid requirements in plain English.";
+    //     return null;
+    // };
 
     const handleGenerate = async () => {
-        const validationMsg = validateInput(input);
-        if (validationMsg) {
-            setValidationError(validationMsg);
-            return;
-        }
+        // const validationMsg = validateInput(input);
+        // if (validationMsg) {
+        //     setValidationError(validationMsg);
+        //     return;
+        // }
         setValidationError(null);
 
         if (!input.trim()) return;
