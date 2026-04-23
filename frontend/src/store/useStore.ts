@@ -11,6 +11,11 @@ interface AppState {
     isAnalyzing: boolean;
     error: string | null;
 
+    // Draft RFP — in memory only, not yet saved to DB
+    draftRFP: Partial<RFP> | null;
+    setDraftRFP: (draft: Partial<RFP> | null) => void;
+    confirmRFP: (rfpData: Partial<RFP>) => Promise<void>;
+
     // Actions
     fetchVendors: () => Promise<void>;
     createRFP: (description: string, forceCreate?: boolean) => Promise<void>;
@@ -18,8 +23,6 @@ interface AppState {
     removeVendor: (id: string) => Promise<void>;
     sendRFP: (rfpId: string, vendorIds: string[]) => Promise<void>;
     fetchRFPs: () => Promise<void>;
-
-    // Legacy/UI Actions (to be updated or kept)
     addResponse: (response: VendorResponse) => void;
     updateRFP: (id: string, updates: Partial<RFP>) => Promise<void>;
     updateVendor: (id: string, updates: Partial<Vendor>) => Promise<void>;
@@ -32,6 +35,10 @@ interface AppState {
     getComparison: (rfpId: string) => Promise<void>;
     clearError: () => void;
     comparison: ComparisonResponse | null;
+    previousAnalysis: ComparisonResponse | null;   // snapshot shown as "Past Analysis"
+    analysisFromCache: boolean;
+
+    // Duplicate detection
     duplicateRFP: RFP | null;
     clearDuplicateRFP: () => void;
 }
@@ -45,13 +52,18 @@ export const useStore = create<AppState>((set) => ({
     error: null,
     currentRFPId: null,
     comparison: null,
+    previousAnalysis: null,
+    analysisFromCache: false,
     duplicateRFP: null,
+    draftRFP: null,
+
+    setDraftRFP: (draft) => set({ draftRFP: draft }),
 
     fetchVendors: async () => {
         set({ isLoading: true, error: null });
         try {
             const vendors = await api.getAllVendors();
-            set({ vendors, isLoading: false });
+            set({ vendors: vendors || [], isLoading: false });
         } catch (error) {
             set({ error: (error as Error).message, isLoading: false });
         }
@@ -61,28 +73,56 @@ export const useStore = create<AppState>((set) => ({
         set({ isLoading: true, error: null });
         try {
             const rfps = await api.getAllRFPs();
-            set({ rfps, isLoading: false });
+            set({ rfps: rfps || [], isLoading: false });
+        } catch (error) {
+            // If fetch fails, don't crash the app — just show empty list
+            set({ rfps: [], error: null, isLoading: false });
+        }
+    },
+
+    /**
+     * Generate RFP via AI — stores result as in-memory draft only.
+     * Does NOT save to DB. confirmRFP() saves to DB.
+     */
+    createRFP: async (description: string, forceCreate: boolean = false) => {
+        set({ isLoading: true, error: null, duplicateRFP: null, draftRFP: null });
+        try {
+            const result = await api.createRFP(description, forceCreate);
+
+            if ('isDuplicate' in result && result.isDuplicate) {
+                // Store the AI-generated draft too so user can re-use it if they want a new one
+                set({
+                    duplicateRFP: result.existingRFP,
+                    draftRFP: result.draft as Partial<RFP>,
+                    isLoading: false
+                });
+                return;
+            }
+
+            // Store draft in state — no DB save yet
+            const draft = (result as { draft: Partial<RFP> }).draft;
+            set({
+                draftRFP: { ...draft, status: 'generated' as const },
+                isLoading: false
+            });
         } catch (error) {
             set({ error: (error as Error).message, isLoading: false });
         }
     },
 
-    createRFP: async (description: string, forceCreate: boolean = false) => {
-        set({ isLoading: true, error: null, duplicateRFP: null });
+    /**
+     * Confirm & save the reviewed draft to the database.
+     * Called when user clicks "Confirm & Select Vendors".
+     */
+    confirmRFP: async (rfpData: Partial<RFP>) => {
+        set({ isLoading: true, error: null });
         try {
-            const result = await api.createRFP(description, forceCreate);
-
-            if ('isDuplicate' in result && result.isDuplicate) {
-                set({ duplicateRFP: result.existingRFP, isLoading: false });
-                return;
-            }
-
-            const newRFP = result as RFP;
-            // Ensure status is set if not returned by API
-            const rfpWithStatus = { ...newRFP, status: 'generated' as const };
+            const savedRFP = await api.confirmRFP(rfpData);
+            const rfpWithStatus = { ...savedRFP, status: 'generated' as const };
             set((state) => ({
-                rfps: [...state.rfps, rfpWithStatus],
-                currentRFPId: newRFP._id,
+                rfps: [rfpWithStatus, ...state.rfps],
+                currentRFPId: savedRFP._id,
+                draftRFP: null,
                 isLoading: false
             }));
         } catch (error) {
@@ -95,7 +135,7 @@ export const useStore = create<AppState>((set) => ({
         try {
             const newVendor = await api.createVendor(vendorData);
             set((state) => ({
-                vendors: [...state.vendors, newVendor],
+                vendors: [newVendor, ...state.vendors],
                 isLoading: false
             }));
         } catch (error) {
@@ -133,9 +173,9 @@ export const useStore = create<AppState>((set) => ({
         set({ isLoading: true, error: null });
         try {
             const responses = await api.getProposals(rfpId);
-            set({ responses, isLoading: false });
+            set({ responses: responses || [], isLoading: false });
         } catch (error) {
-            set({ error: (error as Error).message, isLoading: false });
+            set({ responses: [], error: null, isLoading: false });
         }
     },
 
@@ -143,19 +183,28 @@ export const useStore = create<AppState>((set) => ({
         set({ isLoading: true, error: null });
         try {
             const responses = await api.getAllProposals();
-            set({ responses, isLoading: false });
+            set({ responses: responses || [], isLoading: false });
         } catch (error) {
-            set({ error: (error as Error).message, isLoading: false });
+            set({ responses: [], error: (error as Error).message, isLoading: false });
         }
     },
 
     getComparison: async (rfpId: string) => {
-        set({ isAnalyzing: true, error: null, comparison: null }); // Clear previous comparison
+        set({ isAnalyzing: true, error: null });
         try {
-            const comparison = await api.getComparison(rfpId);
-            set({ comparison, isAnalyzing: false });
+            const result = await api.getComparison(rfpId);
+            if (!result) {
+                set({ comparison: null, isAnalyzing: false });
+                return;
+            }
+            set({
+                comparison: result,
+                previousAnalysis: result.previousAnalysis || null,
+                analysisFromCache: result.cached === true,
+                isAnalyzing: false
+            });
         } catch (error) {
-            set({ error: (error as Error).message, isAnalyzing: false });
+            set({ error: (error as Error).message, isAnalyzing: false, comparison: null });
         }
     },
 
@@ -186,7 +235,6 @@ export const useStore = create<AppState>((set) => ({
     },
 
     addResponse: (response) => set((state) => ({ responses: [...state.responses, response] })),
-
     setCurrentRFPId: (id) => set({ currentRFPId: id }),
     clearError: () => set({ error: null }),
     clearDuplicateRFP: () => set({ duplicateRFP: null }),

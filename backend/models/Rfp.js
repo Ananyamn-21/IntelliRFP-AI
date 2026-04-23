@@ -17,6 +17,13 @@ const RfpSchema = new mongoose.Schema({
   createdAt: { 
     type: Date, 
     default: Date.now 
+  },
+  // Caches the last AI comparison so we don't re-run unless new proposals arrive
+  lastAnalysis: {
+    data: { type: Object, default: null },          // full ComparisonResponse from AI
+    previousData: { type: Object, default: null },  // previous snapshot for "past analysis" display
+    proposalCount: { type: Number, default: 0 },    // how many proposals existed when analysis ran
+    analyzedAt: { type: Date, default: null }
   }
 });
 

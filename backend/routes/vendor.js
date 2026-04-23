@@ -10,7 +10,6 @@ const validateVendor = Joi.object({
   contact_person: Joi.string().min(2).required(),
   phone: Joi.string().pattern(/^[0-9]{10}$/).required(),
   tags: Joi.array().items(Joi.string()).optional()
- 
 });
 
 router.post('/add', async (req, res) => {
@@ -38,15 +37,16 @@ router.post('/add', async (req, res) => {
   }
 });
 
+/**
+ * GET /vendor
+ * Returns all vendors sorted by newest first.
+ */
 router.get('/', async (req, res) => {
   try {
-    const vendors = await Vendor.find();
+    const vendors = await Vendor.find().sort({ createdAt: -1 });
 
     if (!vendors || vendors.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'No vendors found'
-      });
+      return res.status(200).json({ success: true, data: [] });
     }
 
     return res.json({
@@ -91,17 +91,14 @@ router.delete('/:id', async (req, res) => {
 });
 
 //update vendor
-
 router.patch('/:id', async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Validate ObjectId
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({ success: false, message: 'Invalid vendor id' });
     }
 
-    // Whitelist fields that can be updated
     const allowed = ['name', 'email', 'contact_person', 'phone', 'notes'];
     const updates = {};
     
@@ -114,11 +111,10 @@ router.patch('/:id', async (req, res) => {
       return res.status(400).json({ success: false, message: 'No valid fields to update' });
     }
 
-  
     const updatedVendor = await Vendor.findByIdAndUpdate(id, updates, {
       new: true,
       runValidators: true,
-      context: 'query' // needed for some validators to work on update
+      context: 'query'
     });
 
     if (!updatedVendor) {
